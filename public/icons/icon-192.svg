@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="42" fill="#0a0a0a"/>
+  <rect x="15" y="15" width="161" height="161" rx="35" fill="#171717" stroke="#262626" stroke-width="3"/>
+  <text x="50%" y="54%" font-family="system-ui, -apple-system, sans-serif" font-size="92" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="middle">L</text>
+</svg>

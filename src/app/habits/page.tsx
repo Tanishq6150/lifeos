@@ -384,6 +384,11 @@ const DAY_LABELS = [
 export default function HabitsPage() {
   const [habits, setHabits] = useState<HabitItem[]>(INITIAL_HABITS);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [currentWeekday, setCurrentWeekday] = useState<string>("");
+
+  React.useEffect(() => {
+    setCurrentWeekday(new Date().toLocaleDateString("en-US", { weekday: "long" }));
+  }, []);
 
   // New Habit form state
   const [newTitle, setNewTitle] = useState("");
@@ -533,8 +538,8 @@ export default function HabitsPage() {
       <Card className="border-border/60 bg-muted/30">
         <CardContent className="p-4 flex items-center justify-between">
           <div className="space-y-1">
-            <span className="text-xs font-medium text-muted-foreground">
-              Today's Rhythm • Wednesday
+            <span className="text-xs font-medium text-muted-foreground" suppressHydrationWarning>
+              Today&apos;s Rhythm • {currentWeekday || "Today"}
             </span>
             <div className="text-lg font-semibold tracking-tight">
               {completedCountToday} of {habits.length} habits done

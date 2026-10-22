@@ -227,7 +227,7 @@ function formatDuration(minutes: number): string {
 export default function DailyPlannerPage() {
   const [items, setItems] = useState<ScheduledItem[]>(initialScheduledItems);
   const [unscheduled, setUnscheduled] = useState<UnscheduledTask[]>(initialUnscheduledTasks);
-  const [currentDateIndex, setCurrentDateIndex] = useState(1); // 1 = Wednesday
+  const [currentDateIndex, setCurrentDateIndex] = useState(1); // 1 = Today
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [regenerateSuccessNotice, setRegenerateSuccessNotice] = useState<string | null>(null);
 
@@ -235,13 +235,28 @@ export default function DailyPlannerPage() {
   const [editingItem, setEditingItem] = useState<ScheduledItem | null>(null);
   const [editDurationValue, setEditDurationValue] = useState("45");
 
-  // Date list for simulator
-  const dateOptions = [
-    { label: "Tuesday, 13 Oct 2026", short: "13 Oct", isToday: false },
-    { label: "Wednesday, 14 Oct 2026", short: "14 Oct", isToday: true },
-    { label: "Thursday, 15 Oct 2026", short: "15 Oct", isToday: false },
-    { label: "Friday, 16 Oct 2026", short: "16 Oct", isToday: false },
-  ];
+  // Dynamic Date list for simulator (Yesterday, Today, Tomorrow, Day After)
+  const [dateOptions, setDateOptions] = useState([
+    { label: "Yesterday", short: "Yesterday", isToday: false },
+    { label: "Today", short: "Today", isToday: true },
+    { label: "Tomorrow", short: "Tomorrow", isToday: false },
+    { label: "Day After", short: "Day After", isToday: false },
+  ]);
+
+  React.useEffect(() => {
+    const base = new Date();
+    const generated = [];
+    for (let offset = -1; offset <= 2; offset++) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + offset);
+      generated.push({
+        label: d.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "short", year: "numeric" }),
+        short: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }),
+        isToday: offset === 0,
+      });
+    }
+    setDateOptions(generated);
+  }, []);
 
   const currentDate = dateOptions[currentDateIndex] || dateOptions[1];
 
@@ -500,7 +515,7 @@ export default function DailyPlannerPage() {
 
         <div className="text-center">
           <div className="flex items-center justify-center gap-1.5">
-            <span className="text-xs font-semibold text-foreground">
+            <span className="text-xs font-semibold text-foreground" suppressHydrationWarning>
               {currentDate.label}
             </span>
             {currentDate.isToday && (

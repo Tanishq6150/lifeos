@@ -289,11 +289,40 @@ function formatMinutes(minutes: number): string {
   return `${h}h ${m}m`;
 }
 
+function calculateDaysRemaining(targetDateStr: string): number {
+  const target = new Date(targetDateStr);
+  const now = new Date();
+  target.setHours(0, 0, 0, 0);
+  now.setHours(0, 0, 0, 0);
+  const diffTime = target.getTime() - now.getTime();
+  return Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+}
+
 export default function TodayDashboardPage() {
   const [tasks, setTasks] = useState<DashboardTask[]>(initialTodayTasks);
   const [overdueTasks, setOverdueTasks] = useState<DashboardTask[]>(initialOverdueTasks);
   const [habits, setHabits] = useState<DashboardHabit[]>(initialHabits);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [currentDateFormatted, setCurrentDateFormatted] = useState<string>("");
+  const [examCountdowns, setExamCountdowns] = useState<ExamCountdown[]>(initialExamCountdowns);
+
+  React.useEffect(() => {
+    const now = new Date();
+    setCurrentDateFormatted(
+      now.toLocaleDateString("en-US", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    );
+    setExamCountdowns(
+      initialExamCountdowns.map((exam) => ({
+        ...exam,
+        daysRemaining: calculateDaysRemaining(exam.targetDate),
+      }))
+    );
+  }, []);
 
   // Quick Add Form State
   const [newTitle, setNewTitle] = useState("");
@@ -415,7 +444,7 @@ export default function TodayDashboardPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
             <Calendar className="h-3.5 w-3.5 text-primary/70" />
-            <span>Wednesday, 14 October 2026</span>
+            <span suppressHydrationWarning>{currentDateFormatted || "Today"}</span>
           </div>
           <Badge variant="outline" className="text-[11px] font-normal px-2 py-0 h-5">
             Day 42 of 90
@@ -438,7 +467,7 @@ export default function TodayDashboardPage() {
           <span className="text-[10px]">Target 2026–2027</span>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          {initialExamCountdowns.map((exam) => (
+          {examCountdowns.map((exam) => (
             <div
               key={exam.name}
               className={cn(

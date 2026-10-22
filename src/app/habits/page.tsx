@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useLifeOS } from "@/lib/lifeos-store";
 
 interface DayStatus {
   dayName: string; // "M", "T", "W", "T", "F", "S", "S"
@@ -382,13 +383,45 @@ const DAY_LABELS = [
 ];
 
 export default function HabitsPage() {
-  const [habits, setHabits] = useState<HabitItem[]>(INITIAL_HABITS);
+  const { habits: storedHabits, addHabit, deleteHabit } = useLifeOS();
+  const [habits, setHabits] = useState<HabitItem[]>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [currentWeekday, setCurrentWeekday] = useState<string>("");
 
   React.useEffect(() => {
     setCurrentWeekday(new Date().toLocaleDateString("en-US", { weekday: "long" }));
   }, []);
+
+  // Sync with stored habits
+  React.useEffect(() => {
+    if (storedHabits.length === 0) {
+      setHabits([]);
+      return;
+    }
+
+    setHabits(
+      storedHabits.map((sh) => ({
+        id: sh.id,
+        title: sh.title,
+        scheduleLabel: sh.scheduleDays.length === 7 ? "Daily" : `${sh.scheduleDays.length} days/week`,
+        scheduleDays: sh.scheduleDays,
+        targetPerWeek: sh.targetPerWeek,
+        completedToday: false,
+        thisWeekCount: 0,
+        weeks: [
+          {
+            weekLabel: "This Week",
+            completionSummary: `0/${sh.targetPerWeek}`,
+            days: DAY_LABELS.map((d) => ({
+              dayName: d.short,
+              dateLabel: d.name,
+              status: "future",
+            })),
+          },
+        ],
+      }))
+    );
+  }, [storedHabits]);
 
   // New Habit form state
   const [newTitle, setNewTitle] = useState("");
@@ -403,31 +436,10 @@ export default function HabitsPage() {
         const countDiff = newCompleted ? 1 : -1;
         const updatedCount = Math.max(0, habit.thisWeekCount + countDiff);
 
-        // Update the current week (Week 4, Wednesday Oct 14)
-        const updatedWeeks = habit.weeks.map((week, idx) => {
-          if (idx !== 3) return week;
-          const updatedDays = week.days.map((d, dIdx) => {
-            if (dIdx === 2) {
-              // Wednesday
-              return {
-                ...d,
-                status: (newCompleted ? "completed" : "missed") as "completed" | "missed",
-              };
-            }
-            return d;
-          });
-          return {
-            ...week,
-            completionSummary: `${updatedCount}/${habit.targetPerWeek}`,
-            days: updatedDays,
-          };
-        });
-
         return {
           ...habit,
           completedToday: newCompleted,
           thisWeekCount: updatedCount,
-          weeks: updatedWeeks,
         };
       })
     );
@@ -447,68 +459,14 @@ export default function HabitsPage() {
     e.preventDefault();
     if (!newTitle.trim()) return;
 
-    let scheduleText = "Custom";
-    if (selectedDays.length === 7) scheduleText = "Daily";
-    else if (
-      selectedDays.length === 5 &&
-      [1, 2, 3, 4, 5].every((d) => selectedDays.includes(d))
-    ) {
-      scheduleText = "Mon – Fri (5 days)";
-    } else {
-      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      scheduleText = selectedDays.map((d) => dayNames[d]).join(", ");
-    }
-
-    const newHabit: HabitItem = {
-      id: `habit-${Date.now()}`,
+    addHabit({
       title: newTitle.trim(),
-      scheduleLabel: scheduleText,
       scheduleDays: selectedDays,
       targetPerWeek: Math.min(newTarget, selectedDays.length),
-      completedToday: false,
-      thisWeekCount: 0,
-      weeks: [
-        {
-          weekLabel: "Week 1 (Sep 21 - 27)",
-          completionSummary: "0/5",
-          days: DAY_LABELS.map((d) => ({
-            dayName: d.short,
-            dateLabel: d.name,
-            status: "missed",
-          })),
-        },
-        {
-          weekLabel: "Week 2 (Sep 28 - Oct 04)",
-          completionSummary: "0/5",
-          days: DAY_LABELS.map((d) => ({
-            dayName: d.short,
-            dateLabel: d.name,
-            status: "missed",
-          })),
-        },
-        {
-          weekLabel: "Week 3 (Oct 05 - 11)",
-          completionSummary: "0/5",
-          days: DAY_LABELS.map((d) => ({
-            dayName: d.short,
-            dateLabel: d.name,
-            status: "missed",
-          })),
-        },
-        {
-          weekLabel: "This Week (Oct 12 - 18)",
-          completionSummary: `0/${Math.min(newTarget, selectedDays.length)}`,
-          days: DAY_LABELS.map((d, idx) => ({
-            dayName: d.short,
-            dateLabel: d.name,
-            status: idx < 2 ? "missed" : idx === 2 ? "missed" : "future",
-          })),
-        },
-      ],
-    };
+    });
 
-    setHabits([newHabit, ...habits]);
     setNewTitle("");
+    setNewTarget(5);
     setIsDialogOpen(false);
   };
 
@@ -570,54 +528,73 @@ export default function HabitsPage() {
           <span className="text-xs text-muted-foreground">Tap to toggle</span>
         </div>
 
-        <div className="space-y-2">
-          {habits.map((habit) => (
-            <div
-              key={habit.id}
-              onClick={() => toggleTodayHabit(habit.id)}
-              className={cn(
-                "group flex items-start gap-3 p-3.5 rounded-xl border transition-all cursor-pointer select-none",
-                habit.completedToday
-                  ? "bg-card border-border/80 shadow-xs"
-                  : "bg-card/60 hover:bg-card border-border/50"
-              )}
-            >
-              <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
-                <Checkbox
-                  checked={habit.completedToday}
-                  onCheckedChange={() => toggleTodayHabit(habit.id)}
-                  aria-label={`Mark ${habit.title} as completed today`}
-                />
-              </div>
-
-              <div className="flex-1 min-w-0">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span
-                    className={cn(
-                      "text-sm font-medium leading-snug transition-colors",
-                      habit.completedToday
-                        ? "text-muted-foreground line-through decoration-muted-foreground/50"
-                        : "text-foreground"
-                    )}
-                  >
-                    {habit.title}
-                  </span>
-                </div>
-
-                <div className="flex items-center flex-wrap gap-2 mt-1.5">
-                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-normal">
-                    {habit.scheduleLabel}
-                  </Badge>
-
-                  {/* Non-punitive streak / weekly consistency info */}
-                  <span className="text-[11px] text-muted-foreground tabular-nums">
-                    this week: {habit.thisWeekCount}/{habit.targetPerWeek}
-                  </span>
-                </div>
-              </div>
+        {habits.length === 0 ? (
+          <Card className="p-8 border-dashed border-2 text-center space-y-3 bg-muted/20">
+            <div className="size-12 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="size-6" />
             </div>
-          ))}
-        </div>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">No Habits Tracked Yet</h3>
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                Build daily momentum with small, repeatable actions (e.g. 2 DSA problems, 45m deep reading, morning workout).
+              </p>
+            </div>
+            <div className="pt-1">
+              <Button size="sm" onClick={() => setIsDialogOpen(true)} className="gap-1.5 text-xs">
+                <Plus className="size-3.5" /> Track First Habit
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {habits.map((habit) => (
+              <div
+                key={habit.id}
+                onClick={() => toggleTodayHabit(habit.id)}
+                className={cn(
+                  "group flex items-start gap-3 p-3.5 rounded-xl border transition-all cursor-pointer select-none",
+                  habit.completedToday
+                    ? "bg-card border-border/80 shadow-xs"
+                    : "bg-card/60 hover:bg-card border-border/50"
+                )}
+              >
+                <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
+                  <Checkbox
+                    checked={habit.completedToday}
+                    onCheckedChange={() => toggleTodayHabit(habit.id)}
+                    aria-label={`Mark ${habit.title} as completed today`}
+                  />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className={cn(
+                        "text-sm font-medium leading-snug transition-colors",
+                        habit.completedToday
+                          ? "text-muted-foreground line-through decoration-muted-foreground/50"
+                          : "text-foreground"
+                      )}
+                    >
+                      {habit.title}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center flex-wrap gap-2 mt-1.5">
+                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-normal">
+                      {habit.scheduleLabel}
+                    </Badge>
+
+                    {/* Non-punitive streak / weekly consistency info */}
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      this week: {habit.thisWeekCount}/{habit.targetPerWeek}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* SECTION 2: Weekly Consistency View (Past 4 Weeks) */}
@@ -649,95 +626,73 @@ export default function HabitsPage() {
         </div>
 
         {/* Habits Consistency Cards */}
-        <div className="space-y-3">
-          {habits.map((habit) => (
-            <Card key={`history-${habit.id}`} className="overflow-hidden border-border/70">
-              <CardHeader className="p-3.5 pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-sm font-medium truncate">
-                    {habit.title}
-                  </CardTitle>
-                  <Badge
-                    variant="outline"
-                    className="text-[11px] px-2 py-0 h-5 font-normal text-muted-foreground shrink-0"
-                  >
-                    this week: {habit.thisWeekCount}/{habit.targetPerWeek}
-                  </Badge>
-                </div>
-              </CardHeader>
-
-              <CardContent className="p-3.5 pt-0 space-y-2">
-                {/* 7-column header */}
-                <div className="grid grid-cols-7 gap-1 text-center border-b pb-1">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
-                    <span
-                      key={i}
-                      className={cn(
-                        "text-[10px] font-medium",
-                        i === 2 ? "text-primary font-semibold" : "text-muted-foreground"
-                      )}
+        {habits.length > 0 ? (
+          <div className="space-y-3">
+            {habits.map((habit) => (
+              <Card key={`history-${habit.id}`} className="overflow-hidden border-border/70">
+                <CardHeader className="p-3.5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-sm font-medium truncate">
+                      {habit.title}
+                    </CardTitle>
+                    <Badge
+                      variant="outline"
+                      className="text-[11px] px-2 py-0 h-5 font-normal text-muted-foreground shrink-0"
                     >
-                      {d}
-                    </span>
-                  ))}
-                </div>
+                      this week: {habit.thisWeekCount}/{habit.targetPerWeek}
+                    </Badge>
+                  </div>
+                </CardHeader>
 
-                {/* 4 weeks rows */}
-                <div className="space-y-1.5 pt-1">
-                  {habit.weeks.map((week, wIdx) => {
-                    const isCurrent = wIdx === 3;
-                    return (
-                      <div
-                        key={wIdx}
-                        className={cn(
-                          "flex items-center justify-between rounded-lg p-1.5 transition-colors",
-                          isCurrent
-                            ? "bg-primary/5 ring-1 ring-primary/15"
-                            : "bg-muted/20"
-                        )}
-                      >
-                        <div className="flex flex-col min-w-[70px]">
-                          <span
-                            className={cn(
-                              "text-[10px] font-medium leading-tight",
-                              isCurrent ? "text-foreground" : "text-muted-foreground"
-                            )}
-                          >
-                            {isCurrent ? "This Week" : `Wk -${3 - wIdx}`}
-                          </span>
-                          <span className="text-[9px] text-muted-foreground tabular-nums">
-                            {week.completionSummary}
-                          </span>
+                <CardContent className="p-3.5 pt-0 space-y-2">
+                  {/* 7-column header */}
+                  <div className="grid grid-cols-7 gap-1 text-center border-b pb-1">
+                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+                      <span key={i} className="text-[10px] font-medium text-muted-foreground">
+                        {d}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5 pt-0.5">
+                    {habit.weeks.map((week, wIdx) => (
+                      <div key={wIdx} className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                          <span className="font-mono">{week.weekLabel}</span>
+                          <span className="tabular-nums font-semibold">{week.completionSummary}</span>
                         </div>
-
-                        {/* 7 columns grid for days */}
-                        <div className="grid grid-cols-7 gap-1.5 flex-1 max-w-[210px]">
+                        <div className="grid grid-cols-7 gap-1">
                           {week.days.map((day, dIdx) => (
                             <div
                               key={dIdx}
-                              className="flex items-center justify-center"
                               title={`${day.dateLabel}: ${day.status}`}
+                              className={cn(
+                                "h-6 rounded-md flex items-center justify-center text-[10px] font-medium transition-colors",
+                                day.status === "completed" && "bg-emerald-500 text-white font-semibold",
+                                day.status === "missed" && "bg-muted text-muted-foreground/60",
+                                day.status === "future" && "border border-dashed border-border/80 text-muted-foreground/40"
+                              )}
                             >
-                              {day.status === "completed" && (
-                                <div className="h-3 w-3 rounded-full bg-emerald-500 shadow-xs ring-1 ring-emerald-600/20" />
-                              )}
-                              {day.status === "missed" && (
-                                <div className="h-3 w-3 rounded-full bg-muted-foreground/30" />
-                              )}
-                              {day.status === "future" && (
-                                <div className="h-3 w-3 rounded-full border border-dashed border-muted-foreground/40 bg-background" />
+                              {day.status === "completed" ? (
+                                <Check className="h-3 w-3 stroke-[3]" />
+                              ) : (
+                                day.dayName
                               )}
                             </div>
                           ))}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="p-4 rounded-xl border border-dashed text-center text-xs text-muted-foreground">
+            No history yet. Your weekly completion trends will appear here.
+          </div>
+        )}
       </section>
 
       {/* Add Habit Dialog */}

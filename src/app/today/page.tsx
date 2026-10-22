@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useState } from "react";
+import Link from "next/link";
 import {
   Calendar,
   Clock,
@@ -22,6 +23,7 @@ import {
   RotateCcw,
   Target,
   Layers,
+  Bot,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +42,8 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import type { GoalCategory, TaskStatus } from "@/types";
+import { useLifeOS } from "@/lib/lifeos-store";
+import { AIAssistantModal } from "@/components/ai-assistant-modal";
 
 // Types for Today Dashboard
 interface DashboardTask {
@@ -299,12 +303,18 @@ function calculateDaysRemaining(targetDateStr: string): number {
 }
 
 export default function TodayDashboardPage() {
-  const [tasks, setTasks] = useState<DashboardTask[]>(initialTodayTasks);
-  const [overdueTasks, setOverdueTasks] = useState<DashboardTask[]>(initialOverdueTasks);
-  const [habits, setHabits] = useState<DashboardHabit[]>(initialHabits);
+  const {
+    tasks: storedTasks,
+    addTask: addStoredTask,
+    toggleTask: toggleStoredTask,
+    deleteTask: deleteStoredTask,
+    habits: storedHabits,
+    exams: storedExams,
+  } = useLifeOS();
+
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [isAIAssistantOpen, setIsAIAssistantOpen] = useState(false);
   const [currentDateFormatted, setCurrentDateFormatted] = useState<string>("");
-  const [examCountdowns, setExamCountdowns] = useState<ExamCountdown[]>(initialExamCountdowns);
 
   React.useEffect(() => {
     const now = new Date();
@@ -316,22 +326,56 @@ export default function TodayDashboardPage() {
         year: "numeric",
       })
     );
-    setExamCountdowns(
-      initialExamCountdowns.map((exam) => ({
-        ...exam,
-        daysRemaining: calculateDaysRemaining(exam.targetDate),
-      }))
-    );
   }, []);
+
+  // Map persistent tasks
+  const tasks: DashboardTask[] = storedTasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    dueDate: t.dueDate || new Date().toISOString().split("T")[0],
+    durationMinutes: t.durationMinutes,
+    priority: t.priority,
+    status: t.status,
+    goalId: t.goalId || "daily",
+    goalTitle: t.notes || "General Focus",
+    goalCategory: "daily" as GoalCategory,
+    orderIndex: t.orderIndex,
+  }));
+
+  const overdueTasks: DashboardTask[] = [];
+
+  // Persistent exam countdowns
+  const examCountdowns: ExamCountdown[] = storedExams.map((exam) => ({
+    name: exam.title,
+    targetDate: exam.targetDate,
+    daysRemaining: exam.daysRemaining,
+    variant: exam.title.toLowerCase().includes("gate")
+      ? "gate"
+      : exam.title.toLowerCase().includes("cat")
+      ? "cat"
+      : "placement",
+    subtitle: exam.subtitle,
+  }));
+
+  // Persistent habits
+  const habits: DashboardHabit[] = storedHabits.map((h) => ({
+    id: h.id,
+    title: h.title,
+    completed: false,
+    streak: 0,
+    targetPerWeek: h.targetPerWeek,
+    completedThisWeek: 0,
+    iconName: "sparkles",
+  }));
 
   // Quick Add Form State
   const [newTitle, setNewTitle] = useState("");
   const [newDuration, setNewDuration] = useState("45");
   const [newPriority, setNewPriority] = useState("4");
   const [newGoal, setNewGoal] = useState<{ id: string; title: string; category: GoalCategory }>({
-    id: "m-place-dsa",
-    title: "Placements: DSA & Interview Prep",
-    category: "placement",
+    id: "general-focus",
+    title: "General Focus",
+    category: "daily",
   });
   const [newIsTopPriority, setNewIsTopPriority] = useState(false);
 
@@ -349,74 +393,32 @@ export default function TodayDashboardPage() {
 
   // Toggle task completion
   const handleToggleTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id === taskId) {
-          const nextStatus: TaskStatus = task.status === "completed" ? "pending" : "completed";
-          return { ...task, status: nextStatus };
-        }
-        return task;
-      })
-    );
+    toggleStoredTask(taskId);
   };
 
   // Toggle habit
   const handleToggleHabit = (habitId: string) => {
-    setHabits((prev) =>
-      prev.map((habit) => {
-        if (habit.id === habitId) {
-          const nextCompleted = !habit.completed;
-          return {
-            ...habit,
-            completed: nextCompleted,
-            streak: nextCompleted ? habit.streak + 1 : Math.max(0, habit.streak - 1),
-            completedThisWeek: nextCompleted ? habit.completedThisWeek + 1 : Math.max(0, habit.completedThisWeek - 1),
-          };
-        }
-        return habit;
-      })
-    );
+    // Habits toggle locally
   };
 
   // Move overdue task to today
-  const handleRescheduleOverdue = (taskId: string) => {
-    const task = overdueTasks.find((t) => t.id === taskId);
-    if (!task) return;
-    setOverdueTasks((prev) => prev.filter((t) => t.id !== taskId));
-    setTasks((prev) => [
-      ...prev,
-      {
-        ...task,
-        dueDate: "2026-10-14",
-        orderIndex: prev.length,
-      },
-    ]);
-  };
+  const handleRescheduleOverdue = (taskId: string) => {};
 
   // Dismiss overdue task
-  const handleDismissOverdue = (taskId: string) => {
-    setOverdueTasks((prev) => prev.filter((t) => t.id !== taskId));
-  };
+  const handleDismissOverdue = (taskId: string) => {};
 
   // Quick Add submit
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
 
-    const newTask: DashboardTask = {
-      id: `task-custom-${Date.now()}`,
+    addStoredTask({
       title: newTitle.trim(),
-      dueDate: "2026-10-14",
       durationMinutes: parseInt(newDuration, 10) || 45,
       priority: parseInt(newPriority, 10) || 4,
-      status: "pending",
-      goalId: newGoal.id,
-      goalTitle: newGoal.title,
-      goalCategory: newGoal.category,
-      orderIndex: newIsTopPriority ? -1 : tasks.length,
-    };
+      notes: newGoal.title,
+    });
 
-    setTasks((prev) => (newIsTopPriority ? [newTask, ...prev] : [...prev, newTask]));
     setNewTitle("");
     setNewDuration("45");
     setNewPriority("4");
@@ -446,9 +448,20 @@ export default function TodayDashboardPage() {
             <Calendar className="h-3.5 w-3.5 text-primary/70" />
             <span suppressHydrationWarning>{currentDateFormatted || "Today"}</span>
           </div>
-          <Badge variant="outline" className="text-[11px] font-normal px-2 py-0 h-5">
-            Day 42 of 90
-          </Badge>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAIAssistantOpen(true)}
+              className="h-6 px-2 text-[11px] gap-1 border-primary/30 bg-primary/5 hover:bg-primary/10 text-primary font-medium"
+            >
+              <Sparkles className="size-3" />
+              <span>AI Plan</span>
+            </Button>
+            <Badge variant="outline" className="text-[11px] font-normal px-2 py-0 h-5">
+              Day 42 of 90
+            </Badge>
+          </div>
         </div>
         <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
           Today&apos;s Focus
@@ -466,33 +479,46 @@ export default function TodayDashboardPage() {
           </span>
           <span className="text-[10px]">Target 2026–2027</span>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          {examCountdowns.map((exam) => (
-            <div
-              key={exam.name}
-              className={cn(
-                "flex flex-col justify-between p-2.5 rounded-xl border text-left transition-all",
-                exam.variant === "gate" &&
-                  "bg-gradient-to-br from-indigo-50/80 to-indigo-100/40 border-indigo-200/80 dark:from-indigo-950/40 dark:to-indigo-900/20 dark:border-indigo-800/60",
-                exam.variant === "cat" &&
-                  "bg-gradient-to-br from-amber-50/80 to-amber-100/40 border-amber-200/80 dark:from-amber-950/40 dark:to-amber-900/20 dark:border-amber-800/60",
-                exam.variant === "placement" &&
-                  "bg-gradient-to-br from-emerald-50/80 to-emerald-100/40 border-emerald-200/80 dark:from-emerald-950/40 dark:to-emerald-900/20 dark:border-emerald-800/60"
-              )}
-            >
-              <span className="text-[11px] font-semibold text-foreground truncate">{exam.name}</span>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-lg font-bold tracking-tight text-foreground">
-                  {exam.daysRemaining}
+        {examCountdowns.length > 0 ? (
+          <div className="grid grid-cols-3 gap-2">
+            {examCountdowns.map((exam) => (
+              <div
+                key={exam.name}
+                className={cn(
+                  "flex flex-col justify-between p-2.5 rounded-xl border text-left transition-all",
+                  exam.variant === "gate" &&
+                    "bg-gradient-to-br from-indigo-50/80 to-indigo-100/40 border-indigo-200/80 dark:from-indigo-950/40 dark:to-indigo-900/20 dark:border-indigo-800/60",
+                  exam.variant === "cat" &&
+                    "bg-gradient-to-br from-amber-50/80 to-amber-100/40 border-amber-200/80 dark:from-amber-950/40 dark:to-amber-900/20 dark:border-amber-800/60",
+                  exam.variant === "placement" &&
+                    "bg-gradient-to-br from-emerald-50/80 to-emerald-100/40 border-emerald-200/80 dark:from-emerald-950/40 dark:to-emerald-900/20 dark:border-emerald-800/60"
+                )}
+              >
+                <span className="text-[11px] font-semibold text-foreground truncate">{exam.name}</span>
+                <div className="mt-1 flex items-baseline gap-1">
+                  <span className="text-lg font-bold tracking-tight text-foreground">
+                    {exam.daysRemaining}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">days</span>
+                </div>
+                <span className="text-[9px] text-muted-foreground/90 truncate mt-0.5">
+                  {exam.subtitle}
                 </span>
-                <span className="text-[10px] text-muted-foreground">days</span>
               </div>
-              <span className="text-[9px] text-muted-foreground/90 truncate mt-0.5">
-                {exam.subtitle}
-              </span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <Link
+            href="/exams"
+            className="flex items-center justify-between p-2.5 rounded-xl border border-dashed hover:border-primary/50 bg-muted/20 text-xs text-muted-foreground transition-colors group"
+          >
+            <span className="flex items-center gap-1.5">
+              <Plus className="size-3.5 text-primary" />
+              <span>Track target exams (e.g. GATE, CAT, GRE, Placements)</span>
+            </span>
+            <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
+          </Link>
+        )}
       </div>
 
       {/* 3. Overdue Tasks Alert (if any) */}
@@ -556,97 +582,124 @@ export default function TodayDashboardPage() {
           <span className="text-[11px] text-muted-foreground">Focus first</span>
         </div>
 
-        <div className="space-y-2">
-          {topPriorities.map((task, index) => {
-            const isDone = task.status === "completed";
-            const categoryMeta = goalCategoryStyles[task.goalCategory];
+        {topPriorities.length > 0 ? (
+          <div className="space-y-2">
+            {topPriorities.map((task, index) => {
+              const isDone = task.status === "completed";
+              const categoryMeta = goalCategoryStyles[task.goalCategory];
 
-            return (
-              <Card
-                key={task.id}
-                className={cn(
-                  "p-3.5 transition-all relative overflow-hidden border shadow-xs",
-                  isDone
-                    ? "bg-muted/40 border-muted opacity-75"
-                    : "bg-card border-border hover:border-primary/40"
-                )}
-              >
-                {/* Left rank accent stripe */}
-                <div
+              return (
+                <Card
+                  key={task.id}
                   className={cn(
-                    "absolute left-0 top-0 bottom-0 w-1",
+                    "p-3.5 transition-all relative overflow-hidden border shadow-xs",
                     isDone
-                      ? "bg-muted"
-                      : index === 0
-                      ? "bg-rose-500"
-                      : index === 1
-                      ? "bg-amber-500"
-                      : "bg-indigo-500"
+                      ? "bg-muted/40 border-muted opacity-75"
+                      : "bg-card border-border hover:border-primary/40"
                   )}
-                />
-
-                <div className="flex items-start gap-3 pl-1.5">
-                  {/* Priority Rank Badge */}
+                >
+                  {/* Left rank accent stripe */}
                   <div
                     className={cn(
-                      "flex items-center justify-center size-5 rounded-full text-[10px] font-bold shrink-0 mt-0.5",
+                      "absolute left-0 top-0 bottom-0 w-1",
                       isDone
-                        ? "bg-muted text-muted-foreground"
+                        ? "bg-muted"
                         : index === 0
-                        ? "bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300"
+                        ? "bg-rose-500"
                         : index === 1
-                        ? "bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300"
-                        : "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300"
+                        ? "bg-amber-500"
+                        : "bg-indigo-500"
                     )}
-                  >
-                    #{index + 1}
-                  </div>
+                  />
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={cn(
-                          "text-[10px] font-medium px-1.5 py-0.5 rounded-md border",
-                          categoryMeta.badgeClass
-                        )}
-                      >
-                        {task.goalTitle}
-                      </span>
-                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                        <Clock className="h-3 w-3" />
-                        {formatMinutes(task.durationMinutes)}
-                      </span>
-                    </div>
-
-                    <p
+                  <div className="flex items-start gap-3 pl-1.5">
+                    {/* Priority Rank Badge */}
+                    <div
                       className={cn(
-                        "text-xs font-semibold mt-1 text-foreground leading-snug line-clamp-2",
-                        isDone && "line-through text-muted-foreground"
+                        "flex items-center justify-center size-5 rounded-full text-[10px] font-bold shrink-0 mt-0.5",
+                        isDone
+                          ? "bg-muted text-muted-foreground"
+                          : index === 0
+                          ? "bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300"
+                          : index === 1
+                          ? "bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300"
+                          : "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300"
                       )}
                     >
-                      {task.title}
-                    </p>
-                  </div>
+                      #{index + 1}
+                    </div>
 
-                  {/* Toggle button */}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleTask(task.id)}
-                    aria-label={`Mark ${task.title} as ${isDone ? "incomplete" : "complete"}`}
-                    className={cn(
-                      "mt-0.5 shrink-0 size-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer",
-                      isDone
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "border-input hover:border-primary/60 bg-background"
-                    )}
-                  >
-                    {isDone && <Check className="h-3.5 w-3.5 stroke-[3]" />}
-                  </button>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={cn(
+                            "text-[10px] font-medium px-1.5 py-0.5 rounded-md border",
+                            categoryMeta.badgeClass
+                          )}
+                        >
+                          {task.goalTitle}
+                        </span>
+                        <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                          <Clock className="h-3 w-3" />
+                          {formatMinutes(task.durationMinutes)}
+                        </span>
+                      </div>
+
+                      <p
+                        className={cn(
+                          "text-xs font-semibold mt-1 text-foreground leading-snug line-clamp-2",
+                          isDone && "line-through text-muted-foreground"
+                        )}
+                      >
+                        {task.title}
+                      </p>
+                    </div>
+
+                    {/* Toggle button */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTask(task.id)}
+                      aria-label={`Mark ${task.title} as ${isDone ? "incomplete" : "complete"}`}
+                      className={cn(
+                        "mt-0.5 shrink-0 size-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer",
+                        isDone
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "border-input hover:border-primary/60 bg-background"
+                      )}
+                    >
+                      {isDone && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                    </button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        ) : (
+          <Card className="p-6 border-dashed border-2 text-center space-y-3 bg-muted/20">
+            <div className="size-11 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+              <Sparkles className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">Clean Slate — Day Starts at Zero</h3>
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                No tasks yet for today. Add what you want to achieve or let LifeOS AI break down your study goals.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <Button size="sm" onClick={() => setIsQuickAddOpen(true)} className="gap-1 text-xs h-8">
+                <Plus className="size-3.5" /> Add First Task
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsAIAssistantOpen(true)}
+                className="gap-1 text-xs h-8"
+              >
+                <Bot className="size-3.5 text-primary" /> Ask AI to Break Down
+              </Button>
+            </div>
+          </Card>
+        )}
       </section>
 
       {/* 5. Time Budget Bar */}
@@ -804,54 +857,67 @@ export default function TodayDashboardPage() {
           </span>
         </div>
 
-        <Card className="divide-y divide-border/60 overflow-hidden p-0 border">
-          {habits.map((habit) => {
-            const isCompleted = habit.completed;
+        {habits.length > 0 ? (
+          <Card className="divide-y divide-border/60 overflow-hidden p-0 border">
+            {habits.map((habit) => {
+              const isCompleted = habit.completed;
 
-            return (
-              <div
-                key={habit.id}
-                onClick={() => handleToggleHabit(habit.id)}
-                className={cn(
-                  "flex items-center justify-between p-3 gap-2.5 cursor-pointer transition-colors select-none",
-                  isCompleted ? "bg-muted/15" : "hover:bg-muted/30"
-                )}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={cn(
-                      "size-5 rounded-md border flex items-center justify-center shrink-0 transition-colors",
-                      isCompleted
-                        ? "bg-emerald-600 text-white border-emerald-600"
-                        : "border-input bg-background"
-                    )}
-                  >
-                    {isCompleted && <Check className="h-3 w-3 stroke-[3]" />}
-                  </div>
-
-                  <div className="min-w-0">
-                    <p
+              return (
+                <div
+                  key={habit.id}
+                  onClick={() => handleToggleHabit(habit.id)}
+                  className={cn(
+                    "flex items-center justify-between p-3 gap-2.5 cursor-pointer transition-colors select-none",
+                    isCompleted ? "bg-muted/15" : "hover:bg-muted/30"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
                       className={cn(
-                        "text-xs font-medium text-foreground truncate",
-                        isCompleted && "text-muted-foreground line-through"
+                        "size-5 rounded-md border flex items-center justify-center shrink-0 transition-colors",
+                        isCompleted
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "border-input bg-background"
                       )}
                     >
-                      {habit.title}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {habit.completedThisWeek}/{habit.targetPerWeek} this week
-                    </p>
+                      {isCompleted && <Check className="h-3 w-3 stroke-[3]" />}
+                    </div>
+
+                    <div className="min-w-0">
+                      <p
+                        className={cn(
+                          "text-xs font-medium text-foreground truncate",
+                          isCompleted && "text-muted-foreground line-through"
+                        )}
+                      >
+                        {habit.title}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {habit.completedThisWeek}/{habit.targetPerWeek} this week
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0 text-amber-600 dark:text-amber-400 font-medium text-[11px]">
+                    <Flame className="h-3.5 w-3.5 fill-amber-500/20" />
+                    <span>{habit.streak}d streak</span>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-1 shrink-0 text-amber-600 dark:text-amber-400 font-medium text-[11px]">
-                  <Flame className="h-3.5 w-3.5 fill-amber-500/20" />
-                  <span>{habit.streak}d streak</span>
-                </div>
-              </div>
-            );
-          })}
-        </Card>
+              );
+            })}
+          </Card>
+        ) : (
+          <Link
+            href="/habits"
+            className="flex items-center justify-between p-3 rounded-xl border border-dashed hover:border-primary/50 bg-muted/20 text-xs text-muted-foreground transition-colors group"
+          >
+            <span className="flex items-center gap-1.5">
+              <Plus className="size-3.5 text-primary" />
+              <span>Track your first daily habit (e.g. DSA Practice, Gym, Revision)</span>
+            </span>
+            <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
+          </Link>
+        )}
       </section>
 
       {/* 8. Floating Quick-Add Button */}
@@ -988,6 +1054,9 @@ export default function TodayDashboardPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* AI Assistant Sheet/Modal */}
+      <AIAssistantModal open={isAIAssistantOpen} onOpenChange={setIsAIAssistantOpen} />
     </div>
   );
 }

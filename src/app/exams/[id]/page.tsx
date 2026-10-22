@@ -50,7 +50,8 @@ import {
 } from "@/components/ui/dialog";
 import { getExamUrgency } from "../page";
 import { parseSyllabusText, type ParsedMilestone } from "@/lib/syllabus-parser";
-import { FileUp, Check, Sparkles } from "lucide-react";
+import { FileUp, Check, Sparkles, Loader2 } from "lucide-react";
+import { useLifeOS } from "@/lib/lifeos-store";
 
 interface Milestone {
   id: string;
@@ -289,10 +290,43 @@ export default function ExamDetailPage() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || "gate-da-2027";
+  const { exams: storedExams, updateExam } = useLifeOS();
 
-  const [exam, setExam] = useState<ExamDetailData>(
-    DEFAULT_EXAMS_DATA[examId] || DEFAULT_EXAMS_DATA["gate-da-2027"]
-  );
+  const foundExam = storedExams.find((e) => e.id === examId);
+
+  const [exam, setExam] = useState<ExamDetailData>(() => {
+    if (foundExam) {
+      return {
+        id: foundExam.id,
+        title: foundExam.title,
+        subtitle: foundExam.subtitle,
+        targetDate: foundExam.targetDate,
+        formattedDate: foundExam.formattedDate,
+        daysRemaining: foundExam.daysRemaining,
+        syllabusCoverage: foundExam.syllabusCoverage,
+        milestones: (foundExam.milestones as any) || [],
+        mockTests: (foundExam.mockTests as any) || [],
+      };
+    }
+    return DEFAULT_EXAMS_DATA[examId] || DEFAULT_EXAMS_DATA["gate-da-2027"];
+  });
+
+  // Sync when storedExams change
+  useEffect(() => {
+    if (foundExam) {
+      setExam({
+        id: foundExam.id,
+        title: foundExam.title,
+        subtitle: foundExam.subtitle,
+        targetDate: foundExam.targetDate,
+        formattedDate: foundExam.formattedDate,
+        daysRemaining: foundExam.daysRemaining,
+        syllabusCoverage: foundExam.syllabusCoverage,
+        milestones: (foundExam.milestones as any) || [],
+        mockTests: (foundExam.mockTests as any) || [],
+      });
+    }
+  }, [foundExam]);
 
   const [isMounted, setIsMounted] = useState(false);
   const [isAddMockOpen, setIsAddMockOpen] = useState(false);
@@ -338,6 +372,14 @@ export default function ExamDetailPage() {
       mockTests: [...prev.mockTests, newMock],
     }));
 
+    if (foundExam) {
+      updateExam(examId, (prev) => ({
+        ...prev,
+        mockTests: [...(prev.mockTests || []), newMock as any],
+        mockTestsCount: (prev.mockTestsCount || 0) + 1,
+      }));
+    }
+
     setTestName("");
     setWeakTopics("");
     setIsAddMockOpen(false);
@@ -346,12 +388,44 @@ export default function ExamDetailPage() {
   // Syllabus Import state (FR-10)
   const [isImportSyllabusOpen, setIsImportSyllabusOpen] = useState(false);
   const [syllabusInput, setSyllabusInput] = useState(
-    "# Machine Learning Foundations\n- Linear Regression & Loss Functions (45m)\n- Gradient Descent Variants (60m)\n- Decision Trees & Ensembles (90m)\n\n# Neural Networks\n- Backpropagation Derivation (60m)\n- Attention Mechanism & Transformers (90m)"
+    "# Module 1: Foundations\n- Concept overview (45m)\n- Key formulas (60m)\n\n# Module 2: Practice & PYQs\n- Solve past 5 years questions (90m)"
   );
+  const [aiParsing, setAiParsing] = useState(false);
   const [importSuccessNotice, setImportSuccessNotice] = useState<string | null>(null);
 
   const previewMilestones = parseSyllabusText(syllabusInput);
   const totalPreviewTasks = previewMilestones.reduce((acc, m) => acc + m.tasks.length, 0);
+
+  const handleAIAutoParse = async () => {
+    if (!syllabusInput.trim()) return;
+    setAiParsing(true);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "parse-syllabus",
+          prompt: syllabusInput,
+        }),
+      });
+      const json = await res.json();
+      if (json.data?.milestones) {
+        const formatted = json.data.milestones
+          .map(
+            (m: any) =>
+              `# ${m.title}\n${(m.tasks || [])
+                .map((t: any) => `- ${t.title} (${t.estimatedMinutes || 45}m)`)
+                .join("\n")}`
+          )
+          .join("\n\n");
+        setSyllabusInput(formatted);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setAiParsing(false);
+    }
+  };
 
   const handleConfirmImport = () => {
     if (previewMilestones.length === 0) return;
@@ -368,6 +442,13 @@ export default function ExamDetailPage() {
       ...prev,
       milestones: [...prev.milestones, ...newMilestones],
     }));
+
+    if (foundExam) {
+      updateExam(examId, (prev) => ({
+        ...prev,
+        milestones: [...(prev.milestones || []), ...(newMilestones as any)],
+      }));
+    }
 
     setIsImportSyllabusOpen(false);
     setImportSuccessNotice(
@@ -866,9 +947,22 @@ export default function ExamDetailPage() {
 
           <div className="space-y-3.5 py-1">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">
-                Paste Syllabus Content
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-foreground">
+                  Paste Syllabus Content
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAIAutoParse}
+                  disabled={aiParsing || !syllabusInput.trim()}
+                  className="h-6 text-[11px] gap-1 border-primary/30 text-primary bg-primary/5 hover:bg-primary/10"
+                >
+                  {aiParsing ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
+                  <span>AI Auto-Parse</span>
+                </Button>
+              </div>
               <Textarea
                 rows={6}
                 value={syllabusInput}

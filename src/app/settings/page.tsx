@@ -16,7 +16,11 @@ import {
   Moon,
   Sun,
   ShieldAlert,
+  Sparkles,
+  RotateCcw,
+  Trash2,
 } from "lucide-react";
+import { useLifeOS } from "@/lib/lifeos-store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 
 export default function SettingsPage() {
+  const { slateMode, resetToZero, seedSampleData } = useLifeOS();
   // Settings Form State
   const [displayName, setDisplayName] = useState("Tanish");
   const [timezone] = useState("Asia/Kolkata (IST, UTC+05:30)");
@@ -141,6 +146,101 @@ export default function SettingsPage() {
       )}
 
       <form onSubmit={handleSave} className="space-y-5">
+        {/* SECTION 0: Workspace Slate & Reset */}
+        <Card className="border-border/70 shadow-xs">
+          <CardHeader className="p-4 pb-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="h-4 w-4 text-primary" />
+                <CardTitle className="text-sm font-semibold">
+                  Workspace Slate Mode
+                </CardTitle>
+              </div>
+              <Badge variant={slateMode === "zero" ? "default" : "secondary"} className="text-[10px]">
+                {slateMode === "zero" ? "Clean Zero Slate" : "Sample Template Mode"}
+              </Badge>
+            </div>
+            <CardDescription className="text-xs">
+              Control whether your workspace starts completely clean from zero or with sample seed templates.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="p-4 pt-0 space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="gap-1.5 text-xs flex-1"
+                onClick={() => {
+                  resetToZero();
+                  setIsDataPurged(true);
+                  setTimeout(() => setIsDataPurged(false), 4000);
+                }}
+              >
+                <Trash2 className="size-3.5" />
+                <span>Reset All Data to Zero</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs flex-1"
+                onClick={() => {
+                  seedSampleData();
+                  setIsSaved(true);
+                  setTimeout(() => setIsSaved(false), 3000);
+                }}
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Load Sample Seed Data</span>
+              </Button>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              "Reset All Data to Zero" clears all mock tasks, exams, habits, and goals so you can start fresh with a clean slate.
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* SECTION 0.5: Server AI (Gemini 2.5 Flash) */}
+        <Card className="border-border/70 shadow-xs">
+          <CardHeader className="p-4 pb-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <CardTitle className="text-sm font-semibold">
+                  Server AI Integration
+                </CardTitle>
+              </div>
+              <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20">
+                Gemini 2.5 Flash
+              </Badge>
+            </div>
+            <CardDescription className="text-xs">
+              Fast, lightweight server AI for task breakdown, syllabus parsing, and day schedule optimization.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="p-4 pt-0 space-y-2 text-xs text-muted-foreground">
+            <p>
+              LifeOS runs Google Gemini 2.5 Flash on the server side via <code className="text-foreground font-mono">/api/ai</code> to protect your credentials and deliver rapid, low-parameter inference.
+            </p>
+            <div className="p-2.5 rounded-lg bg-muted/40 border border-border/60 text-[11px] space-y-1">
+              <span className="font-semibold text-foreground block">How to configure your live API key:</span>
+              <p>
+                1. Go to your <strong>Vercel Project Settings &gt; Environment Variables</strong>.
+              </p>
+              <p>
+                2. Add <code className="text-primary font-mono font-medium">GEMINI_API_KEY</code> with your Google AI Studio API key.
+              </p>
+              <p>
+                3. Redeploy or trigger a build. The server AI will immediately activate live inference!
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* SECTION 1: Profile */}
         <Card className="border-border/70 shadow-xs">
           <CardHeader className="p-4 pb-3">

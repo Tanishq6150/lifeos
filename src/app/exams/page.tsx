@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useLifeOS } from "@/lib/lifeos-store";
 
 export interface ExamGoal {
   id: string;
@@ -113,7 +114,7 @@ export function getExamUrgency(daysRemaining: number) {
 }
 
 export default function ExamsPage() {
-  const [exams, setExams] = useState<ExamGoal[]>(INITIAL_EXAMS);
+  const { exams: storedExams, addExam } = useLifeOS();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   // New exam form state
@@ -126,31 +127,13 @@ export default function ExamsPage() {
     e.preventDefault();
     if (!title.trim()) return;
 
-    // Calculate approximate days remaining from 2026-10-14
-    const todayMs = new Date("2026-10-14").getTime();
-    const targetMs = new Date(targetDate).getTime();
-    const diffDays = Math.max(1, Math.round((targetMs - todayMs) / (1000 * 60 * 60 * 24)));
-
-    const formatted = new Date(targetDate).toLocaleDateString("en-US", {
-      month: "short",
-      day: "2-digit",
-      year: "numeric",
-    });
-
-    const newExam: ExamGoal = {
-      id: `exam-${Date.now()}`,
+    addExam({
       title: title.trim(),
       subtitle: subtitle.trim() || "Target Examination",
       targetDate,
-      formattedDate: formatted,
-      daysRemaining: diffDays,
       syllabusCoverage: coverage,
-      mockTestsCount: 0,
-      avgScore: 0,
-      keyTopics: ["Core Fundamentals", "Mock Series"],
-    };
+    });
 
-    setExams([...exams, newExam]);
     setTitle("");
     setSubtitle("");
     setIsDialogOpen(false);
@@ -197,7 +180,25 @@ export default function ExamsPage() {
 
       {/* Exam Cards List */}
       <div className="space-y-4">
-        {exams.map((exam) => {
+        {storedExams.length === 0 ? (
+          <Card className="p-8 border-dashed border-2 text-center space-y-3 bg-muted/20">
+            <div className="size-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+              <GraduationCap className="size-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">No Exam Targets Yet</h3>
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                Track competitive exams (GATE, CAT, GRE, Placements) with syllabus coverage and mock test analytics.
+              </p>
+            </div>
+            <div className="pt-1">
+              <Button size="sm" onClick={() => setIsDialogOpen(true)} className="gap-1.5 text-xs">
+                <Plus className="size-3.5" /> Add Your Target Exam
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          storedExams.map((exam) => {
           const urgency = getExamUrgency(exam.daysRemaining);
 
           return (
@@ -297,7 +298,8 @@ export default function ExamsPage() {
               </Card>
             </Link>
           );
-        })}
+        })
+      )}
       </div>
 
       {/* Add Exam Dialog */}

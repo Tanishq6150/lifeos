@@ -48,6 +48,7 @@ import {
   type TimeSlot,
 } from "@/lib/planner";
 import { mockGoals } from "@/data/seed";
+import { useLifeOS } from "@/lib/lifeos-store";
 
 interface ScheduledItem {
   id: string;
@@ -225,11 +226,43 @@ function formatDuration(minutes: number): string {
 }
 
 export default function DailyPlannerPage() {
-  const [items, setItems] = useState<ScheduledItem[]>(initialScheduledItems);
-  const [unscheduled, setUnscheduled] = useState<UnscheduledTask[]>(initialUnscheduledTasks);
+  const { tasks: storedTasks } = useLifeOS();
+  const [items, setItems] = useState<ScheduledItem[]>([]);
+  const [unscheduled, setUnscheduled] = useState<UnscheduledTask[]>([]);
   const [currentDateIndex, setCurrentDateIndex] = useState(1); // 1 = Today
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [regenerateSuccessNotice, setRegenerateSuccessNotice] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (storedTasks.length === 0) {
+      setItems([]);
+      setUnscheduled([]);
+      return;
+    }
+
+    let currentStart = "08:00";
+    const mapped: ScheduledItem[] = storedTasks.map((t, idx) => {
+      const end = addMinutesToTime(currentStart, t.durationMinutes);
+      const item: ScheduledItem = {
+        id: t.id,
+        taskId: t.id,
+        title: t.title,
+        durationMinutes: t.durationMinutes,
+        startAt: currentStart,
+        endAt: end,
+        pinned: false,
+        isFixed: false,
+        goalTitle: t.notes || "General Focus",
+        goalCategory: "daily",
+        priority: t.priority,
+        orderIndex: idx,
+      };
+      currentStart = addMinutesToTime(end, 15);
+      return item;
+    });
+
+    setItems(mapped);
+  }, [storedTasks]);
 
   // Duration Edit Dialog
   const [editingItem, setEditingItem] = useState<ScheduledItem | null>(null);
@@ -645,8 +678,21 @@ export default function DailyPlannerPage() {
       </div>
 
       {/* 5. Timeline / List of Scheduled Items */}
-      <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-border">
-        {items.map((item, index) => {
+      {items.length === 0 ? (
+        <Card className="p-8 border-dashed border-2 text-center space-y-3 bg-muted/20">
+          <div className="size-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+            <Clock className="size-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-foreground">Timeline is Clear</h3>
+            <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+              No tasks scheduled for today. Add tasks from the Today screen or Goals to simulate your timeline.
+            </p>
+          </div>
+        </Card>
+      ) : (
+        <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-border">
+          {items.map((item, index) => {
           const categoryClass = categoryBadgeClass[item.goalCategory];
 
           return (
@@ -769,6 +815,7 @@ export default function DailyPlannerPage() {
           );
         })}
       </div>
+      )}
 
       {/* 6. Unscheduled Tasks Section */}
       <section className="space-y-2.5 pt-3">

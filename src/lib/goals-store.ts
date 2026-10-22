@@ -9,30 +9,34 @@ const TASKS_STORAGE_KEY = "lifeos_tasks_v1";
 const UPDATE_EVENT = "lifeos_goals_tasks_updated";
 
 function getStoredGoals(): Goal[] {
-  if (typeof window === "undefined") return INITIAL_GOALS;
+  if (typeof window === "undefined") return [];
   try {
+    const mode = localStorage.getItem("lifeos_slate_mode_v2") || "zero";
     const item = localStorage.getItem(GOALS_STORAGE_KEY);
     if (!item) {
-      localStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(INITIAL_GOALS));
-      return INITIAL_GOALS;
+      const defaultGoals = mode === "sample" ? INITIAL_GOALS : [];
+      localStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(defaultGoals));
+      return defaultGoals;
     }
     return JSON.parse(item);
   } catch {
-    return INITIAL_GOALS;
+    return [];
   }
 }
 
 function getStoredTasks(): Task[] {
-  if (typeof window === "undefined") return INITIAL_TASKS;
+  if (typeof window === "undefined") return [];
   try {
+    const mode = localStorage.getItem("lifeos_slate_mode_v2") || "zero";
     const item = localStorage.getItem(TASKS_STORAGE_KEY);
     if (!item) {
-      localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(INITIAL_TASKS));
-      return INITIAL_TASKS;
+      const defaultTasks = mode === "sample" ? INITIAL_TASKS : [];
+      localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(defaultTasks));
+      return defaultTasks;
     }
     return JSON.parse(item);
   } catch {
-    return INITIAL_TASKS;
+    return [];
   }
 }
 
@@ -53,8 +57,8 @@ export interface GoalWithStats extends Goal {
 }
 
 export function useGoalsStore() {
-  const [goals, setGoals] = useState<Goal[]>(INITIAL_GOALS);
-  const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
 
   const reloadData = useCallback(() => {

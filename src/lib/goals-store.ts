@@ -4,9 +4,28 @@ import { useState, useEffect, useCallback } from "react";
 import { Goal, Task, GoalCategory, GoalStatus, TaskStatus } from "@/types";
 import { INITIAL_GOALS, INITIAL_TASKS } from "./goals-data";
 
-const GOALS_STORAGE_KEY = "lifeos_goals_v1";
-const TASKS_STORAGE_KEY = "lifeos_tasks_v1";
+const GOALS_STORAGE_KEY = "lifeos_goals_data_v2";
+const TASKS_STORAGE_KEY = "lifeos_tasks_data_v2";
 const UPDATE_EVENT = "lifeos_goals_tasks_updated";
+
+// One-time client cleanup to purge legacy mock seed data and enforce clean zero slate
+if (typeof window !== "undefined") {
+  try {
+    const resetDone = localStorage.getItem("lifeos_clean_reset_v4");
+    if (!resetDone) {
+      localStorage.removeItem("lifeos_goals_v1");
+      localStorage.removeItem("lifeos_tasks_v1");
+      localStorage.setItem("lifeos_goals_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_tasks_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_habits_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_exams_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_slate_mode_v2", "zero");
+      localStorage.setItem("lifeos_clean_reset_v4", "true");
+    }
+  } catch (e) {
+    console.error("Storage reset error:", e);
+  }
+}
 
 function getStoredGoals(): Goal[] {
   if (typeof window === "undefined") return [];

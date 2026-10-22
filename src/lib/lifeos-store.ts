@@ -42,6 +42,25 @@ const STORAGE_KEYS = {
   AI_KEY: "lifeos_gemini_api_key",
 };
 
+// One-time client cleanup to purge legacy mock seed data and enforce clean zero slate
+if (typeof window !== "undefined") {
+  try {
+    const resetDone = localStorage.getItem("lifeos_clean_reset_v4");
+    if (!resetDone) {
+      localStorage.removeItem("lifeos_goals_v1");
+      localStorage.removeItem("lifeos_tasks_v1");
+      localStorage.setItem("lifeos_goals_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_tasks_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_habits_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_exams_data_v2", JSON.stringify([]));
+      localStorage.setItem("lifeos_slate_mode_v2", "zero");
+      localStorage.setItem("lifeos_clean_reset_v4", "true");
+    }
+  } catch (e) {
+    console.error("Storage reset error:", e);
+  }
+}
+
 const SYNC_EVENT = "lifeos_storage_sync";
 
 function notifyChange() {

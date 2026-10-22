@@ -49,6 +49,8 @@ import {
 } from "@/lib/planner";
 import { mockGoals } from "@/data/seed";
 import { useLifeOS } from "@/lib/lifeos-store";
+import { CalendarPickerModal } from "@/components/calendar-picker";
+import { format, addDays, subDays, isToday, parseISO, isValid } from "date-fns";
 
 interface ScheduledItem {
   id: string;
@@ -229,9 +231,23 @@ export default function DailyPlannerPage() {
   const { tasks: storedTasks } = useLifeOS();
   const [items, setItems] = useState<ScheduledItem[]>([]);
   const [unscheduled, setUnscheduled] = useState<UnscheduledTask[]>([]);
-  const [currentDateIndex, setCurrentDateIndex] = useState(1); // 1 = Today
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [regenerateSuccessNotice, setRegenerateSuccessNotice] = useState<string | null>(null);
+
+  // Sync date from URL param if present (e.g. /planner?date=2026-10-23)
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("date");
+      if (param) {
+        const parsed = parseISO(param);
+        if (isValid(parsed)) {
+          setSelectedDate(parsed);
+        }
+      }
+    }
+  }, []);
 
   React.useEffect(() => {
     if (storedTasks.length === 0) {
@@ -240,8 +256,17 @@ export default function DailyPlannerPage() {
       return;
     }
 
+    const selectedDateStr = format(selectedDate, "yyyy-MM-dd");
+    // Match tasks for this day or tasks without fixed due dates
+    const dayTasks = storedTasks.filter((t) => {
+      if (!t.dueDate) return true;
+      return t.dueDate.startsWith(selectedDateStr);
+    });
+
+    const activeList = dayTasks.length > 0 ? dayTasks : storedTasks;
+
     let currentStart = "08:00";
-    const mapped: ScheduledItem[] = storedTasks.map((t, idx) => {
+    const mapped: ScheduledItem[] = activeList.map((t, idx) => {
       const end = addMinutesToTime(currentStart, t.durationMinutes);
       const item: ScheduledItem = {
         id: t.id,
@@ -262,36 +287,11 @@ export default function DailyPlannerPage() {
     });
 
     setItems(mapped);
-  }, [storedTasks]);
+  }, [storedTasks, selectedDate]);
 
   // Duration Edit Dialog
   const [editingItem, setEditingItem] = useState<ScheduledItem | null>(null);
   const [editDurationValue, setEditDurationValue] = useState("45");
-
-  // Dynamic Date list for simulator (Yesterday, Today, Tomorrow, Day After)
-  const [dateOptions, setDateOptions] = useState([
-    { label: "Yesterday", short: "Yesterday", isToday: false },
-    { label: "Today", short: "Today", isToday: true },
-    { label: "Tomorrow", short: "Tomorrow", isToday: false },
-    { label: "Day After", short: "Day After", isToday: false },
-  ]);
-
-  React.useEffect(() => {
-    const base = new Date();
-    const generated = [];
-    for (let offset = -1; offset <= 2; offset++) {
-      const d = new Date(base);
-      d.setDate(base.getDate() + offset);
-      generated.push({
-        label: d.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "short", year: "numeric" }),
-        short: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }),
-        isToday: offset === 0,
-      });
-    }
-    setDateOptions(generated);
-  }, []);
-
-  const currentDate = dateOptions[currentDateIndex] || dateOptions[1];
 
   // Capacity calculations
   const totalCapacityMinutes = 480; // 8 hours net capacity
@@ -534,44 +534,58 @@ export default function DailyPlannerPage() {
 
   return (
     <div className="relative px-3.5 py-4 space-y-4 pb-28 max-w-lg mx-auto">
-      {/* 1. Date Header with Prev/Next Controls */}
+      {/* 1. Date Header with Prev/Next Controls & Direct Calendar Picker */}
       <div className="flex items-center justify-between bg-card p-2 rounded-xl border border-border shadow-2xs">
         <Button
           variant="ghost"
           size="icon-sm"
-          disabled={currentDateIndex <= 0}
-          onClick={() => setCurrentDateIndex((i) => Math.max(0, i - 1))}
+          onClick={() => setSelectedDate((prev) => subDays(prev, 1))}
           aria-label="Previous Day"
+          title="Previous Day"
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
 
-        <div className="text-center">
+        <button
+          type="button"
+          onClick={() => setIsCalendarOpen(true)}
+          className="text-center group hover:bg-muted/60 transition-colors px-3 py-1.5 rounded-lg cursor-pointer flex flex-col items-center"
+        >
           <div className="flex items-center justify-center gap-1.5">
-            <span className="text-xs font-semibold text-foreground" suppressHydrationWarning>
-              {currentDate.label}
+            <CalendarIcon className="h-3.5 w-3.5 text-primary group-hover:scale-110 transition-transform" />
+            <span className="text-xs font-semibold text-foreground underline-offset-4 group-hover:underline" suppressHydrationWarning>
+              {format(selectedDate, "EEEE, MMM d, yyyy")}
             </span>
-            {currentDate.isToday && (
+            {isToday(selectedDate) && (
               <Badge variant="default" className="text-[10px] px-1.5 py-0 h-4">
                 Today
               </Badge>
             )}
           </div>
-          <span className="text-[10px] text-muted-foreground">
-            Wake: 07:00 • Sleep: 23:00 (16h active)
+          <span className="text-[10px] text-muted-foreground flex items-center justify-center gap-1">
+            <span>Wake: 07:00 • Sleep: 23:00</span>
+            <span className="text-primary font-medium">(Click to jump date)</span>
           </span>
-        </div>
+        </button>
 
         <Button
           variant="ghost"
           size="icon-sm"
-          disabled={currentDateIndex >= dateOptions.length - 1}
-          onClick={() => setCurrentDateIndex((i) => Math.min(dateOptions.length - 1, i + 1))}
+          onClick={() => setSelectedDate((prev) => addDays(prev, 1))}
           aria-label="Next Day"
+          title="Next Day"
         >
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
+
+      <CalendarPickerModal
+        isOpen={isCalendarOpen}
+        onClose={() => setIsCalendarOpen(false)}
+        selectedDate={selectedDate}
+        onSelectDate={(newDate) => setSelectedDate(newDate)}
+        title="Jump to Planner Date"
+      />
 
       {/* 2. Overload Warning Banner (when planned > totalCapacityMinutes) */}
       {isOverloaded && (

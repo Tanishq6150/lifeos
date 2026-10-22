@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import {
   BarChart,
   Bar,
@@ -10,7 +11,6 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
-  Legend,
 } from "recharts";
 import {
   BarChart3,
@@ -26,6 +26,7 @@ import {
   ChevronRight,
   TrendingUp,
   Award,
+  Plus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,57 +34,14 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
+import { useLifeOS } from "@/lib/lifeos-store";
 
 interface DailyTaskStat {
   day: string;
+  dateStr: string;
   planned: number;
   completed: number;
 }
-
-const WEEKLY_TASK_STATS: DailyTaskStat[] = [
-  { day: "Mon", planned: 6, completed: 6 },
-  { day: "Tue", planned: 6, completed: 5 },
-  { day: "Wed", planned: 5, completed: 5 }, // Today
-  { day: "Thu", planned: 5, completed: 0 },
-  { day: "Fri", planned: 6, completed: 0 },
-  { day: "Sat", planned: 4, completed: 0 },
-  { day: "Sun", planned: 3, completed: 0 },
-];
-
-const GOAL_MILESTONES = [
-  {
-    id: "g-1",
-    title: "GATE DA 2027",
-    milestone: "Machine Learning & Neural Nets",
-    progress: 55,
-    dueDate: "Nov 15, 2026",
-    status: "On Track",
-  },
-  {
-    id: "g-2",
-    title: "CAT 2026",
-    milestone: "DILR Speed & Accuracy Sprint",
-    progress: 68,
-    dueDate: "Oct 30, 2026",
-    status: "On Track",
-  },
-  {
-    id: "g-3",
-    title: "Final Year Tech Placement",
-    milestone: "DSA Advanced Graphs & DP",
-    progress: 82,
-    dueDate: "Oct 25, 2026",
-    status: "Ahead",
-  },
-  {
-    id: "g-4",
-    title: "B.Tech Capstone Project",
-    milestone: "Model Benchmarking & Pipeline",
-    progress: 40,
-    dueDate: "Nov 30, 2026",
-    status: "Attention",
-  },
-];
 
 const ENERGY_OPTIONS = [
   { value: 1, emoji: "😴", label: "Exhausted" },
@@ -95,32 +53,122 @@ const ENERGY_OPTIONS = [
 
 export default function InsightsPage() {
   const [isMounted, setIsMounted] = useState(false);
+  const { tasks, goals, habits, isLoaded } = useLifeOS();
 
   // Daily Review Form State
   const [energyRating, setEnergyRating] = useState<number>(4);
-  const [wins, setWins] = useState(
-    "Completed Bayes theorem problem set and finished 2 DILR caselets with good speed."
-  );
-  const [blockers, setBlockers] = useState(
-    "Afternoon slump around 3 PM slowed down Machine Learning paper reading."
-  );
-  const [adjustment, setAdjustment] = useState(
-    "Shift intense math problem solving to the 8 AM deep work window. Take a 15-minute walk at 3 PM."
-  );
+  const [wins, setWins] = useState("");
+  const [blockers, setBlockers] = useState("");
+  const [adjustment, setAdjustment] = useState("");
   const [isSaved, setIsSaved] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
 
+  // Today's ISO date string (YYYY-MM-DD)
+  const todayDateStr = useMemo(() => {
+    const now = new Date();
+    return now.toISOString().split("T")[0];
+  }, []);
+
+  const todayFormatted = useMemo(() => {
+    return new Date().toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }, []);
+
+  // Compute Current Week's Monday - Sunday task stats dynamically
+  const weeklyTaskStats = useMemo<DailyTaskStat[]>(() => {
+    const now = new Date();
+    // Monday as day 1 (0 is Sunday in JS, so adjust)
+    const dayOfWeek = now.getDay();
+    const distanceToMonday = (dayOfWeek + 6) % 7;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - distanceToMonday);
+    monday.setHours(0, 0, 0, 0);
+
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    return days.map((dayLabel, idx) => {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + idx);
+      const dStr = d.toISOString().split("T")[0];
+
+      // Match tasks for this day
+      const dayTasks = tasks.filter((t) => {
+        if (!t.dueDate) return false;
+        return t.dueDate.startsWith(dStr);
+      });
+
+      const completed = dayTasks.filter((t) => t.status === "completed").length;
+      return {
+        day: dayLabel,
+        dateStr: dStr,
+        planned: dayTasks.length,
+        completed,
+      };
+    });
+  }, [tasks]);
+
+  const totalWeeklyPlanned = weeklyTaskStats.reduce((sum, d) => sum + d.planned, 0);
+  const totalWeeklyCompleted = weeklyTaskStats.reduce((sum, d) => sum + d.completed, 0);
+
+  // Overdue Tasks calculation
+  const overdueCount = useMemo(() => {
+    return tasks.filter((t) => {
+      if (t.status === "completed" || !t.dueDate) return false;
+      return t.dueDate < todayDateStr;
+    }).length;
+  }, [tasks, todayDateStr]);
+
+  // Habit Consistency calculation
+  const habitConsistency = useMemo(() => {
+    if (habits.length === 0) return 0;
+    // Base consistency on configured active habits
+    const activeCount = habits.filter((h) => h.active).length;
+    return Math.round((activeCount / habits.length) * 100);
+  }, [habits]);
+
+  // Load existing daily review on mount
   useEffect(() => {
     setIsMounted(true);
-  }, []);
+    try {
+      const savedReview = localStorage.getItem(`lifeos_review_${todayDateStr}`);
+      if (savedReview) {
+        const parsed = JSON.parse(savedReview);
+        if (parsed.energyRating) setEnergyRating(parsed.energyRating);
+        if (parsed.wins) setWins(parsed.wins);
+        if (parsed.blockers) setBlockers(parsed.blockers);
+        if (parsed.adjustment) setAdjustment(parsed.adjustment);
+        if (parsed.savedAt) setLastSavedTime(parsed.savedAt);
+      }
+    } catch (e) {
+      console.error("Error reading saved daily review:", e);
+    }
+  }, [todayDateStr]);
 
   const handleSaveReview = (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaved(true);
     const now = new Date();
-    setLastSavedTime(
-      now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    );
+    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    setLastSavedTime(timeStr);
+
+    try {
+      localStorage.setItem(
+        `lifeos_review_${todayDateStr}`,
+        JSON.stringify({
+          energyRating,
+          wins,
+          blockers,
+          adjustment,
+          savedAt: timeStr,
+          updatedAt: now.toISOString(),
+        })
+      );
+    } catch (e) {
+      console.error("Failed to save review:", e);
+    }
 
     setTimeout(() => {
       setIsSaved(false);
@@ -128,7 +176,7 @@ export default function InsightsPage() {
   };
 
   return (
-    <div className="space-y-6 px-4 py-5 max-w-lg mx-auto">
+    <div className="space-y-6 px-4 py-5 max-w-lg mx-auto pb-24">
       {/* Page Header */}
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Insights & Review</h1>
@@ -137,7 +185,7 @@ export default function InsightsPage() {
         </p>
       </div>
 
-      {/* Top 3 High-Level Metrics */}
+      {/* Top High-Level Metrics */}
       <div className="grid grid-cols-2 gap-3">
         {/* Habit Consistency */}
         <Card className="border-border/70 p-3.5 space-y-1">
@@ -147,14 +195,13 @@ export default function InsightsPage() {
           </div>
           <div className="flex items-baseline gap-1.5">
             <span className="text-2xl font-bold tracking-tight tabular-nums">
-              82%
-            </span>
-            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-              +4%
+              {habits.length > 0 ? `${habitConsistency}%` : "0%"}
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground">
-            18 of 22 scheduled habits done
+            {habits.length > 0
+              ? `${habits.filter((h) => h.active).length} active habits`
+              : "No active habits configured"}
           </p>
         </Card>
 
@@ -162,18 +209,32 @@ export default function InsightsPage() {
         <Card className="border-border/70 p-3.5 space-y-1">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-[11px] font-medium">Overdue Tasks</span>
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+            <AlertTriangle
+              className={cn(
+                "h-3.5 w-3.5",
+                overdueCount > 0 ? "text-amber-500" : "text-emerald-500"
+              )}
+            />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold tracking-tight tabular-nums text-amber-600 dark:text-amber-400">
-              2
+            <span
+              className={cn(
+                "text-2xl font-bold tracking-tight tabular-nums",
+                overdueCount > 0
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-foreground"
+              )}
+            >
+              {overdueCount}
             </span>
             <span className="text-[10px] text-muted-foreground font-normal">
               tasks
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground">
-            Ready to reschedule or trim
+            {overdueCount > 0
+              ? "Ready to reschedule or trim"
+              : "All caught up! No overdue tasks"}
           </p>
         </Card>
       </div>
@@ -192,22 +253,27 @@ export default function InsightsPage() {
 
         <Card className="border-border/70">
           <CardContent className="p-3.5 space-y-2">
-            <div className="flex items-center justify-end gap-3 text-[11px] text-muted-foreground">
-              <div className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-primary/30" />
-                <span>Planned</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-primary" />
-                <span>Completed</span>
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>
+                {totalWeeklyCompleted} of {totalWeeklyPlanned} completed this week
+              </span>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-primary/30" />
+                  <span>Planned</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-primary" />
+                  <span>Done</span>
+                </div>
               </div>
             </div>
 
-            <div className="w-full h-52">
-              {isMounted ? (
+            <div className="w-full h-48">
+              {isMounted && isLoaded ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={WEEKLY_TASK_STATS}
+                    data={weeklyTaskStats}
                     margin={{ top: 10, right: 5, left: -25, bottom: 0 }}
                   >
                     <CartesianGrid
@@ -223,7 +289,8 @@ export default function InsightsPage() {
                       className="text-muted-foreground"
                     />
                     <YAxis
-                      domain={[0, 8]}
+                      domain={[0, (dataMax: number) => Math.max(4, dataMax + 1)]}
+                      allowDecimals={false}
                       tickLine={false}
                       axisLine={false}
                       tick={{ fontSize: 10, fill: "currentColor" }}
@@ -271,6 +338,12 @@ export default function InsightsPage() {
                 </div>
               )}
             </div>
+
+            {totalWeeklyPlanned === 0 && (
+              <p className="text-center text-[11px] text-muted-foreground py-1 bg-muted/20 rounded-md">
+                Zero tasks scheduled for this week yet. Plan your days in Today or Planner to track completion.
+              </p>
+            )}
           </CardContent>
         </Card>
       </section>
@@ -284,48 +357,87 @@ export default function InsightsPage() {
               Goal Milestone Progress
             </h2>
           </div>
-          <span className="text-xs text-muted-foreground">Active Targets</span>
+          <Link
+            href="/goals"
+            className="text-xs text-primary hover:underline flex items-center gap-0.5"
+          >
+            <span>Manage Goals</span>
+            <ChevronRight className="h-3 w-3" />
+          </Link>
         </div>
 
-        <div className="space-y-2.5">
-          {GOAL_MILESTONES.map((goal) => (
-            <div
-              key={goal.id}
-              className="p-3.5 rounded-xl border border-border/70 bg-card space-y-2 shadow-xs"
+        {goals.length === 0 ? (
+          <div className="p-6 rounded-xl border border-dashed border-border/80 text-center space-y-2 bg-card/40">
+            <Target className="h-6 w-6 text-muted-foreground/60 mx-auto" />
+            <p className="text-xs font-medium text-foreground">No Goals Created Yet</p>
+            <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
+              Define your primary targets in Goals or Exams to track your milestone progress and deadlines here.
+            </p>
+            <Link
+              href="/goals"
+              className="mt-2 inline-flex items-center justify-center rounded-lg border border-border bg-background hover:bg-muted text-xs h-7 px-2.5 font-medium text-foreground transition-colors"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-0.5 min-w-0">
-                  <span className="text-xs font-semibold text-foreground truncate block">
-                    {goal.title}
-                  </span>
-                  <p className="text-[11px] text-muted-foreground leading-snug">
-                    {goal.milestone}
-                  </p>
-                </div>
+              <Plus className="h-3 w-3 mr-1" />
+              Add Goal
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {goals.map((goal) => {
+              const progressVal = goal.targetValue
+                ? Math.min(100, Math.round((goal.currentValue / goal.targetValue) * 100))
+                : goal.status === "completed"
+                ? 100
+                : Math.min(100, goal.currentValue || 0);
 
-                <div className="text-right shrink-0">
-                  <Badge
-                    variant={
-                      goal.status === "Ahead"
-                        ? "secondary"
-                        : goal.status === "On Track"
-                        ? "outline"
-                        : "destructive"
-                    }
-                    className="text-[10px] px-1.5 py-0 h-4 font-normal"
-                  >
-                    {goal.status}
-                  </Badge>
-                  <span className="text-[10px] text-muted-foreground block tabular-nums mt-0.5">
-                    {goal.progress}%
-                  </span>
-                </div>
-              </div>
+              const formattedDue = goal.targetDate
+                ? new Date(goal.targetDate).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })
+                : "No deadline";
 
-              <Progress value={goal.progress} className="h-1.5" />
-            </div>
-          ))}
-        </div>
+              return (
+                <div
+                  key={goal.id}
+                  className="p-3.5 rounded-xl border border-border/70 bg-card space-y-2 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5 min-w-0">
+                      <span className="text-xs font-semibold text-foreground truncate block">
+                        {goal.title}
+                      </span>
+                      <p className="text-[11px] text-muted-foreground leading-snug line-clamp-1">
+                        {goal.description || `${goal.category.toUpperCase()} focus`}
+                      </p>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <Badge
+                        variant={
+                          goal.status === "completed"
+                            ? "secondary"
+                            : goal.priority >= 4
+                            ? "default"
+                            : "outline"
+                        }
+                        className="text-[10px] px-1.5 py-0 h-4 font-normal"
+                      >
+                        {goal.status === "completed" ? "Done" : `Priority ${goal.priority}`}
+                      </Badge>
+                      <span className="text-[10px] text-muted-foreground block tabular-nums mt-0.5">
+                        {progressVal}% • {formattedDue}
+                      </span>
+                    </div>
+                  </div>
+
+                  <Progress value={progressVal} className="h-1.5" />
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* SECTION 3: Daily Review & Reflection */}
@@ -343,7 +455,7 @@ export default function InsightsPage() {
         <Card className="border-border/70 shadow-xs">
           <CardHeader className="p-4 pb-2">
             <CardTitle className="text-sm font-medium">
-              Calibrate Today • Oct 14, 2026
+              Calibrate Today • {todayFormatted}
             </CardTitle>
             <CardDescription className="text-xs">
               Quick reflection closes the cognitive loop and adjusts tomorrow's capacity.

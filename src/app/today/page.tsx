@@ -3,6 +3,9 @@
 import * as React from "react";
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CalendarPickerModal } from "@/components/calendar-picker";
+import { format, isToday } from "date-fns";
 import {
   Calendar,
   Clock,
@@ -312,6 +315,9 @@ export default function TodayDashboardPage() {
     exams: storedExams,
   } = useLifeOS();
 
+  const router = useRouter();
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isAIAssistantOpen, setIsAIAssistantOpen] = useState(false);
   const [currentDateFormatted, setCurrentDateFormatted] = useState<string>("");
@@ -444,10 +450,20 @@ export default function TodayDashboardPage() {
       {/* 1. Header & Date Display */}
       <div className="space-y-1">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            <Calendar className="h-3.5 w-3.5 text-primary/70" />
-            <span suppressHydrationWarning>{currentDateFormatted || "Today"}</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsCalendarOpen(true)}
+            className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider group cursor-pointer"
+            title="Click to jump to date"
+          >
+            <Calendar className="h-3.5 w-3.5 text-primary/80 group-hover:text-primary group-hover:scale-110 transition-transform" />
+            <span suppressHydrationWarning className="underline-offset-4 group-hover:underline">
+              {currentDateFormatted || "Today"}
+            </span>
+            <span className="text-[10px] text-primary font-normal bg-primary/10 px-1.5 py-0.2 rounded capitalize">
+              date
+            </span>
+          </button>
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"
@@ -1057,6 +1073,21 @@ export default function TodayDashboardPage() {
 
       {/* AI Assistant Sheet/Modal */}
       <AIAssistantModal open={isAIAssistantOpen} onOpenChange={setIsAIAssistantOpen} />
+
+      {/* Calendar Picker to Jump to Any Date */}
+      <CalendarPickerModal
+        isOpen={isCalendarOpen}
+        onClose={() => setIsCalendarOpen(false)}
+        selectedDate={selectedDate}
+        onSelectDate={(newDate) => {
+          setSelectedDate(newDate);
+          if (!isToday(newDate)) {
+            const dateStr = format(newDate, "yyyy-MM-dd");
+            router.push(`/planner?date=${dateStr}`);
+          }
+        }}
+        title="Jump to Date"
+      />
     </div>
   );
 }
